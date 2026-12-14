@@ -457,11 +457,18 @@ export function t(lang: Lang) {
   return dictionaries[lang];
 }
 
-// '1table' -> '1 table', '3join' -> '3 tables (join)', 'post-2table' -> '2 tables'
+// '1table' -> '1 table', '3join' -> '3 tables (join)', 'where-3join' -> '3 tables (JOIN + WHERE)', 'post-2table' -> '2 tables'
 export function endpointLabel(endpoint: string, lang: Lang) {
   const n = endpoint.match(/\d+/)?.[0] ?? "";
   const isJoin = endpoint.includes("join");
-  if (lang === "th") return isJoin ? `${n} ตาราง (join)` : `${n} ตาราง`;
+  const isWhere = endpoint.includes("where");
+  if (lang === "th") {
+    if (isWhere && isJoin) return `${n} ตาราง (JOIN + WHERE)`;
+    if (isWhere) return `${n} ตาราง (WHERE)`;
+    return isJoin ? `${n} ตาราง (join)` : `${n} ตาราง`;
+  }
+  if (isWhere && isJoin) return `${n} ${n === "1" ? "table" : "tables"} (JOIN + WHERE)`;
+  if (isWhere) return `${n} ${n === "1" ? "table" : "tables"} (WHERE)`;
   return `${n} ${n === "1" ? "table" : "tables"}${isJoin ? " (join)" : ""}`;
 }
 

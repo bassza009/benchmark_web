@@ -9,7 +9,7 @@ import { axisProps, Card, Select, Toggle } from "./ui";
 import { fmtInt, fmtMs, fmtNum, fmtPct, fmtRps, fmtSec, fmtSecAxis } from "@/lib/format";
 import { benchmarkTitle, endpointLabel, t, type Lang } from "@/lib/i18n";
 import { DOCKER_OPACITY, langColor, sortLanguages } from "@/lib/languages";
-import type { AlgoResult, Benchmark, Env, WebResult } from "@/lib/types";
+import type { AlgoResult, Benchmark, Env, WebCompareResult } from "@/lib/types";
 
 // The whole selection lives in the URL, e.g.
 //   /en/compare?type=web&metric=rps_mean&s=web-main-get-no-index|Go|bme|general|1table&s=...
@@ -87,7 +87,7 @@ export default function CompareView({
 }: {
   lang: Lang;
   benchmarks: Benchmark[];
-  webRows: WebResult[];
+  webRows: WebCompareResult[];
   algoRows: AlgoResult[];
 }) {
   const text = t(lang);
@@ -99,7 +99,7 @@ export default function CompareView({
   const metric = type === "algorithm" ? "mean_s" : WEB_METRICS.find((m) => m === params.get("metric")) ?? "rps_mean";
   const typeBenchmarks = benchmarks.filter((b) => b.category === type);
   const rowsOf = (slug: string) =>
-    (type === "web" ? webRows : algoRows).filter((r) => r.benchmark_slug === slug) as (WebResult | AlgoResult)[];
+    (type === "web" ? webRows : algoRows).filter((r) => r.benchmark_slug === slug) as (WebCompareResult | AlgoResult)[];
 
   // ----- read series from the URL (or build two defaults) -----
   let series: SeriesParts[] = params.getAll("s").map((s) => s.split("|"));
@@ -143,7 +143,7 @@ export default function CompareView({
   }
 
   function firstEndpoint(slug: string) {
-    return [...new Set((rowsOf(slug) as WebResult[]).map((r) => r.endpoint))].sort()[0] ?? "";
+    return [...new Set((rowsOf(slug) as WebCompareResult[]).map((r) => r.endpoint))].sort()[0] ?? "";
   }
 
   function update(next: { type?: Type; metric?: string; series?: SeriesParts[] }) {
@@ -162,7 +162,7 @@ export default function CompareView({
     const s = nextSeries[index];
     s[part] = value;
     if (part === 0 && type === "web") {
-      const endpoints = new Set((rowsOf(value) as WebResult[]).map((r) => r.endpoint));
+      const endpoints = new Set((rowsOf(value) as WebCompareResult[]).map((r) => r.endpoint));
       if (!endpoints.has(s[4])) s[4] = firstEndpoint(value);
     }
     update({ series: nextSeries });
@@ -175,7 +175,7 @@ export default function CompareView({
       (r) =>
         r.language === language &&
         r.environment === env &&
-        (type === "algorithm" || ((r as WebResult).tier === tier && (r as WebResult).endpoint === endpoint)),
+        (type === "algorithm" || ((r as WebCompareResult).tier === tier && (r as WebCompareResult).endpoint === endpoint)),
     );
     const bench = benchmarks.find((b) => b.slug === slug);
     const parts = [language, text.env[env as Env], bench ? benchmarkTitle(bench, lang) : slug];
@@ -183,11 +183,11 @@ export default function CompareView({
     return { id: `S${i + 1}`, parts: s, language, env, row, label: parts.join(" · ") };
   });
 
-  const valueOf = (row: WebResult | AlgoResult | undefined) =>
+  const valueOf = (row: WebCompareResult | AlgoResult | undefined) =>
     row ? ((row as Record<string, unknown>)[metric] as number | null) : null;
-  const errorOf = (row: WebResult | AlgoResult | undefined) => {
+  const errorOf = (row: WebCompareResult | AlgoResult | undefined) => {
     if (!row) return 0;
-    if (metric === "rps_mean") return (row as WebResult).rps_ci95_margin ?? 0;
+    if (metric === "rps_mean") return (row as WebCompareResult).rps_ci95_margin ?? 0;
     if (metric === "mean_s") return (row as AlgoResult).sd_s ?? 0;
     return 0;
   };
@@ -229,7 +229,7 @@ export default function CompareView({
   const envOptions = (["bme", "docker"] as Env[]).map((e) => ({ value: e, label: text.env[e] }));
   const tierOptions = TIERS.map((k) => ({ value: k, label: text.tiers[k] }));
   const endpointOptions = (slug: string) =>
-    [...new Set((rowsOf(slug) as WebResult[]).map((r) => r.endpoint))].sort().map((e) => ({ value: e, label: endpointLabel(e, lang) }));
+    [...new Set((rowsOf(slug) as WebCompareResult[]).map((r) => r.endpoint))].sort().map((e) => ({ value: e, label: endpointLabel(e, lang) }));
 
   return (
     <div className="space-y-4">
@@ -411,7 +411,7 @@ export default function CompareView({
                 const value = valueOf(s.row);
                 const diff = i > 0 && base && value !== null ? ((value - base) / base) * 100 : null;
                 const better = diff !== null && diff !== 0 && (diff > 0) === HIGHER_IS_BETTER[metric];
-                const web = s.row as WebResult | undefined;
+                const web = s.row as WebCompareResult | undefined;
                 const algo = s.row as AlgoResult | undefined;
                 return (
                   <tr key={s.id} className="border-b border-line last:border-0">

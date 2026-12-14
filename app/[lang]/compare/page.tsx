@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { GitCompareArrows } from "lucide-react";
 import CompareView from "@/components/CompareView";
-import { getAlgoResults, getBenchmarks, getWebResults } from "@/lib/db";
+import { getAlgoResults, getBenchmarks, getWebCompareResults } from "@/lib/db";
 import { isLang, t } from "@/lib/i18n";
 
 export const revalidate = 60;
@@ -11,7 +11,7 @@ export default async function ComparePage({ params }: { params: Promise<{ lang: 
   const { lang: rawLang } = await params;
   const lang = isLang(rawLang) ? rawLang : "en";
   const text = t(lang);
-  const [benchmarks, webRows, algoRows] = await Promise.all([getBenchmarks(), getWebResults(null), getAlgoResults(null)]);
+  const [benchmarks, webRows, algoRows] = await Promise.all([getBenchmarks(), getWebCompareResults(), getAlgoResults(null)]);
 
   return (
     <div className="space-y-4">

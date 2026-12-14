@@ -66,6 +66,30 @@ export type WebResult = {
   runs_count: number | null;
 };
 
+export type WebCompareResult = Pick<
+  WebResult,
+  | "benchmark_slug"
+  | "language"
+  | "environment"
+  | "tier"
+  | "tier_order"
+  | "endpoint"
+  | "rps_mean"
+  | "rps_ci95_margin"
+  | "rps_ci95_low"
+  | "rps_ci95_high"
+  | "lat_mean_ms"
+  | "lat_p50_ms"
+  | "lat_p99_ms"
+  | "errors"
+  | "server_cpu_pct"
+  | "server_mem_avg_mb"
+  | "db_cpu_pct"
+  | "db_mem_avg_mb"
+  | "db_disk_write_mbs"
+  | "cpu_temp_avg_c"
+>;
+
 export type AlgoResult = {
   benchmark_slug: string;
   language: string;

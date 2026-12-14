@@ -4,7 +4,10 @@
 // Server-only: this file is imported only by server components.
 
 import { Pool, types } from "pg";
-import type { AlgoResult, Batch, Benchmark, WebResult } from "./types";
+import { cachedJson } from "./redis";
+import type { AlgoResult, Batch, Benchmark, WebCompareResult, WebResult } from "./types";
+
+const CACHE_TTL_SEC = 300;
 
 // bigint (int8) columns -> number (pg returns strings by default; our values are far below 2^53)
 types.setTypeParser(20, (v) => Number(v));
@@ -42,39 +45,64 @@ const WEB_COLUMNS = [
   "errors", "runs_count",
 ].join(", ");
 
+const WEB_COMPARE_COLUMNS = [
+  "benchmark_slug", "language", "environment", "tier", "tier_order", "endpoint",
+  "rps_mean", "rps_ci95_margin", "rps_ci95_low", "rps_ci95_high",
+  "lat_mean_ms", "lat_p50_ms", "lat_p99_ms",
+  "errors",
+  "server_cpu_pct", "server_mem_avg_mb",
+  "db_cpu_pct", "db_mem_avg_mb", "db_disk_write_mbs", "cpu_temp_avg_c",
+].join(", ");
+
 const ALGO_COLUMNS = [
   "benchmark_slug", "language", "environment", "command",
   "mean_s", "sd_s", "median_s", "min_s", "max_s", "runs_count",
 ].join(", ");
 
 export function getBenchmarks() {
-  return query<Benchmark>("select * from benchmarks order by sort_order");
+  return cachedJson("benchmarks", CACHE_TTL_SEC, () =>
+    query<Benchmark>("select * from benchmarks order by sort_order"),
+  );
 }
 
 export async function getBenchmark(slug: string) {
-  const rows = await query<Benchmark>("select * from benchmarks where slug = $1", [slug]);
-  return rows[0] ?? null;
+  return cachedJson(`benchmark:${slug}`, CACHE_TTL_SEC, async () => {
+    const rows = await query<Benchmark>("select * from benchmarks where slug = $1", [slug]);
+    return rows[0] ?? null;
+  });
 }
 
 export async function getLatestBatch() {
   // created_at as an ISO string (same shape the page expects), not a Date object
-  const rows = await query<Batch>(
-    "select id, to_json(created_at) #>> '{}' as created_at, git_commit from latest_batch",
-  );
-  return rows[0] ?? null;
+  return cachedJson("latest_batch", CACHE_TTL_SEC, async () => {
+    const rows = await query<Batch>(
+      "select id, to_json(created_at) #>> '{}' as created_at, git_commit from latest_batch",
+    );
+    return rows[0] ?? null;
+  });
 }
 
-// slug = null -> every web benchmark (used by the compare page)
+// slug = null -> every web benchmark
 export function getWebResults(slug: string | null) {
-  return slug
-    ? query<WebResult>(`select ${WEB_COLUMNS} from latest_web_results where benchmark_slug = $1 order by id`, [slug])
-    : query<WebResult>(`select ${WEB_COLUMNS} from latest_web_results order by id`);
+  return cachedJson(`web:${slug ?? "all"}`, CACHE_TTL_SEC, () =>
+    slug
+      ? query<WebResult>(`select ${WEB_COLUMNS} from latest_web_results where benchmark_slug = $1 order by id`, [slug])
+      : query<WebResult>(`select ${WEB_COLUMNS} from latest_web_results order by id`),
+  );
+}
+
+export function getWebCompareResults() {
+  return cachedJson("web:compare", CACHE_TTL_SEC, () =>
+    query<WebCompareResult>(`select ${WEB_COMPARE_COLUMNS} from latest_web_results order by id`),
+  );
 }
 
 // withTimes = true also loads every single run time (for the dot plot)
 export function getAlgoResults(slug: string | null, withTimes = false) {
   const cols = withTimes ? `${ALGO_COLUMNS}, times` : ALGO_COLUMNS;
-  return slug
-    ? query<AlgoResult>(`select ${cols} from latest_algo_results where benchmark_slug = $1 order by id`, [slug])
-    : query<AlgoResult>(`select ${cols} from latest_algo_results order by id`);
+  return cachedJson(`algo:${slug ?? "all"}:${withTimes ? "times" : "summary"}`, CACHE_TTL_SEC, () =>
+    slug
+      ? query<AlgoResult>(`select ${cols} from latest_algo_results where benchmark_slug = $1 order by id`, [slug])
+      : query<AlgoResult>(`select ${cols} from latest_algo_results order by id`),
+  );
 }
