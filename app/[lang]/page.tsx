@@ -272,6 +272,36 @@ export default async function HomePage({ params }: { params: Promise<{ lang: str
         </Reveal>
       </section>
 
+      {/* Methodology & test spec */}
+      <Card title={d.specTitle} hint={d.specHint} icon={Wrench}>
+        <div className="grid gap-4 md:grid-cols-3">
+          <div className="rounded-lg border border-line bg-card-2 p-3.5">
+            <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-accent">{d.ciLabel}</h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-muted">{d.ciDesc}</p>
+          </div>
+          <div className="rounded-lg border border-line bg-card-2 p-3.5">
+            <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-accent">{d.cpuLabel}</h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-muted">{d.cpuDesc}</p>
+          </div>
+          <div className="rounded-lg border border-line bg-card-2 p-3.5">
+            <h3 className="font-mono text-xs font-bold uppercase tracking-wider text-accent">{d.cmdLabel}</h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-muted">{d.cmdDesc}</p>
+            <code className="mt-2 block overflow-x-auto rounded border border-line bg-bg/70 px-2 py-1.5 font-mono text-[11px] text-ink">
+              taskset -c 16-23 wrk -t&lt;T&gt; -c&lt;C&gt; -d&lt;D&gt; --timeout 10s -s wrk_json_reporter.lua &lt;url&gt;
+            </code>
+            <a
+              href="https://github.com/bassza009/Programming-Benchmark/blob/main/scripts/web_runner_core.py"
+              target="_blank"
+              rel="noreferrer"
+              className="mt-2 inline-flex items-center gap-1 font-mono text-xs text-accent-text hover:underline"
+            >
+              {d.runnerLinkText}
+              <ArrowRight className="h-3 w-3" />
+            </a>
+          </div>
+        </div>
+      </Card>
+
       {/* Sync log */}
       {batch && (
         <Reveal as="section" className="hud overflow-hidden">

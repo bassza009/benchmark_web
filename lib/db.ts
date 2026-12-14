@@ -33,6 +33,12 @@ const WEB_COLUMNS = [
   "threads", "connections", "duration", "endpoint",
   "rps_mean", "rps_sd", "rps_ci95_margin", "rps_ci95_low", "rps_ci95_high",
   "lat_mean_ms", "lat_sd_ms", "lat_p50_ms", "lat_p90_ms", "lat_p95_ms", "lat_p99_ms", "lat_max_ms",
+  "cpu_temp_avg_c", "cpu_temp_max_c",
+  "server_cpu_pct", "server_cpu_cores", "server_mem_avg_mb", "server_mem_peak_mb",
+  "server_disk_read_mbs", "server_disk_write_mbs", "server_disk_read_iops", "server_disk_write_iops",
+  "db_cpu_pct", "db_cpu_cores", "db_mem_avg_mb", "db_mem_peak_mb",
+  "db_disk_read_mbs", "db_disk_write_mbs", "db_disk_read_iops", "db_disk_write_iops",
+  "host_disk_read_mbs", "host_disk_write_mbs", "host_disk_read_iops", "host_disk_write_iops",
   "errors", "runs_count",
 ].join(", ");
 

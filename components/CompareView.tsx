@@ -1,10 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Bar, BarChart, CartesianGrid, Cell, ErrorBar, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ArrowDownRight, ArrowUpRight, BarChart3, Plus, Table2, X } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, BarChart3, Layers, Plus, Table2, X } from "lucide-react";
 import LangLogo from "./LangLogo";
-import { axisProps, Card, ChartTooltip, Select } from "./ui";
+import { axisProps, Card, Select, Toggle } from "./ui";
 import { fmtInt, fmtMs, fmtNum, fmtPct, fmtRps, fmtSec, fmtSecAxis } from "@/lib/format";
 import { benchmarkTitle, endpointLabel, t, type Lang } from "@/lib/i18n";
 import { DOCKER_OPACITY, langColor, sortLanguages } from "@/lib/languages";
@@ -16,12 +17,67 @@ import type { AlgoResult, Benchmark, Env, WebResult } from "@/lib/types";
 
 const MAX_SERIES = 6;
 const TIERS = ["poc", "small", "general", "high", "stress"];
-const WEB_METRICS = ["rps_mean", "lat_mean_ms", "lat_p99_ms"] as const;
-const HIGHER_IS_BETTER: Record<string, boolean> = { rps_mean: true, lat_mean_ms: false, lat_p99_ms: false, mean_s: false };
+const WEB_METRICS = [
+  "rps_mean",
+  "lat_mean_ms",
+  "lat_p99_ms",
+  "server_cpu_pct",
+  "server_mem_avg_mb",
+  "db_cpu_pct",
+  "db_mem_avg_mb",
+  "db_disk_write_mbs",
+  "cpu_temp_avg_c",
+] as const;
+const HIGHER_IS_BETTER: Record<string, boolean> = {
+  rps_mean: true,
+  lat_mean_ms: false,
+  lat_p99_ms: false,
+  server_cpu_pct: false,
+  server_mem_avg_mb: false,
+  db_cpu_pct: false,
+  db_mem_avg_mb: false,
+  db_disk_write_mbs: false,
+  cpu_temp_avg_c: false,
+  mean_s: false,
+};
 
 type Type = "web" | "algorithm";
+type WebDb = "main" | "pos";
 // web: [slug, language, env, tier, endpoint]   algorithm: [slug, language, env]
 type SeriesParts = string[];
+
+function niceStep(span: number): number {
+  if (span <= 0) return 1;
+  const rough = span / 5;
+  const pow = Math.pow(10, Math.floor(Math.log10(rough)));
+  const frac = rough / pow;
+  const mult = frac <= 1 ? 1 : frac <= 2 ? 2 : frac <= 5 ? 5 : 10;
+  return mult * pow;
+}
+
+function computeXDomain(
+  data: { value: number | null; err: number }[],
+  zoom: boolean,
+): { domain: [number, number | "auto"]; minApplied: number | null } {
+  if (!zoom) return { domain: [0, "auto"], minApplied: null };
+  const valid = data.filter((d): d is { value: number; err: number } => d.value !== null && Number.isFinite(d.value));
+  if (valid.length < 2) return { domain: [0, "auto"], minApplied: null };
+
+  const minLow = Math.min(...valid.map((d) => Math.max(0, d.value - (d.err || 0))));
+  const maxHigh = Math.max(...valid.map((d) => d.value + (d.err || 0)));
+  if (minLow <= 0 || maxHigh <= 0) return { domain: [0, "auto"], minApplied: null };
+
+  const span = maxHigh - minLow;
+  const pad = span > 0 ? span * 0.25 : minLow * 0.1;
+  const rawMin = Math.max(0, minLow - pad);
+  if (rawMin <= 0) return { domain: [0, "auto"], minApplied: null };
+
+  const step = niceStep(maxHigh - rawMin);
+  const minVal = Math.max(0, Math.floor(rawMin / step) * step);
+  const maxVal = Math.ceil((maxHigh + (span > 0 ? span * 0.08 : maxHigh * 0.05)) / step) * step;
+  if (minVal <= 0 || maxVal <= minVal) return { domain: [0, "auto"], minApplied: null };
+  return { domain: [minVal, maxVal], minApplied: minVal };
+}
 
 export default function CompareView({
   lang,
@@ -48,6 +104,36 @@ export default function CompareView({
   // ----- read series from the URL (or build two defaults) -----
   let series: SeriesParts[] = params.getAll("s").map((s) => s.split("|"));
   if (series.length === 0) series = defaultSeries();
+
+  const [zoomAxis, setZoomAxis] = useState(true);
+  const [quickDb, setQuickDb] = useState<WebDb>(() => (series[0]?.[0]?.startsWith("web-pos-") ? "pos" : "main"));
+
+  function applyIndexPreset(indexMode: "no-index" | "with-index", db: WebDb = quickDb) {
+    const slug = `web-${db}-get-${indexMode}`;
+    const avail = webRows.filter((r) => r.benchmark_slug === slug);
+    const langs = sortLanguages([...new Set(avail.map((r) => r.language))]).slice(0, MAX_SERIES);
+    if (langs.length === 0) return;
+    const curEnv = series[0]?.[2] === "docker" ? "docker" : "bme";
+    const curTier = TIERS.includes(series[0]?.[3] ?? "") ? series[0][3] : "general";
+    const endpoints = [...new Set(avail.map((r) => r.endpoint))].sort();
+    const curEp = endpoints.includes(series[0]?.[4] ?? "")
+      ? series[0][4]
+      : endpoints.includes("4join")
+        ? "4join"
+        : (endpoints[0] ?? "");
+    update({ series: langs.map((l) => [slug, l, curEnv, curTier, curEp]) });
+  }
+
+  const isAllNoIndex =
+    type === "web" && series.length >= 2 && series.every((s) => s[0] === `web-${quickDb}-get-no-index`);
+  const isAllWithIndex =
+    type === "web" && series.length >= 2 && series.every((s) => s[0] === `web-${quickDb}-get-with-index`);
+
+  function handleQuickDbChange(nextDb: WebDb) {
+    setQuickDb(nextDb);
+    if (isAllNoIndex) applyIndexPreset("no-index", nextDb);
+    else if (isAllWithIndex) applyIndexPreset("with-index", nextDb);
+  }
 
   function defaultSeries(): SeriesParts[] {
     const slug = typeBenchmarks[0]?.slug;
@@ -105,8 +191,15 @@ export default function CompareView({
     if (metric === "mean_s") return (row as AlgoResult).sd_s ?? 0;
     return 0;
   };
-  const format = (v: number | null) =>
-    metric === "rps_mean" ? fmtRps(v) : metric === "mean_s" ? fmtSec(v) : fmtMs(v);
+  const format = (v: number | null) => {
+    if (metric === "rps_mean") return fmtRps(v);
+    if (metric === "mean_s") return fmtSec(v);
+    if (metric === "server_cpu_pct" || metric === "db_cpu_pct") return v !== null ? `${fmtNum(v, 1)}%` : "–";
+    if (metric === "server_mem_avg_mb" || metric === "db_mem_avg_mb") return v !== null ? `${fmtNum(v, 1)} MB` : "–";
+    if (metric === "db_disk_write_mbs") return v !== null ? `${fmtNum(v, 2)} MB/s` : "–";
+    if (metric === "cpu_temp_avg_c") return v !== null ? `${fmtNum(v, 1)}°C` : "–";
+    return fmtMs(v);
+  };
 
   const base = valueOf(resolved[0]?.row);
   const chartData = resolved.map((s) => ({
@@ -119,6 +212,15 @@ export default function CompareView({
   }));
 
   const chartHeight = Math.max(160, resolved.length * 52 + 40);
+  const xDomain = computeXDomain(chartData, zoomAxis);
+  const xTickDecimals =
+    metric === "rps_mean"
+      ? 0
+      : typeof xDomain.domain[1] === "number" && xDomain.domain[1] < 20
+        ? 2
+        : typeof xDomain.domain[1] === "number" && xDomain.domain[1] < 100
+          ? 1
+          : 0;
 
   // ----- options for the series pickers -----
   const benchmarkOptions = typeBenchmarks.map((b) => ({ value: b.slug, label: benchmarkTitle(b, lang) }));
@@ -151,6 +253,49 @@ export default function CompareView({
             />
           )}
         </div>
+
+        {/* Quick 1-click comparison: every language under No Index or With Index */}
+        {type === "web" && (
+          <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-line pt-3">
+            <span className="eyebrow mb-2 mr-1 flex items-center gap-1.5">
+              <Layers className="h-3.5 w-3.5 text-accent" />
+              {text.compare.quickIndexLabel}
+            </span>
+            <Select
+              label={text.compare.db}
+              value={quickDb}
+              onChange={(v) => handleQuickDbChange(v as WebDb)}
+              options={[
+                { value: "pos", label: "PostgreSQL (11.11M)" },
+                { value: "main", label: "MySQL (100k)" },
+              ]}
+            />
+            <button
+              type="button"
+              onClick={() => applyIndexPreset("no-index")}
+              aria-pressed={isAllNoIndex}
+              className={`rounded-lg border px-3 py-1.5 font-mono text-xs font-semibold transition-colors ${
+                isAllNoIndex
+                  ? "border-accent bg-accent-soft text-accent shadow-[0_0_12px_-2px_var(--glow)]"
+                  : "border-line bg-card-2 text-muted hover:border-accent/50 hover:text-ink"
+              }`}
+            >
+              {text.compare.noIndexAll}
+            </button>
+            <button
+              type="button"
+              onClick={() => applyIndexPreset("with-index")}
+              aria-pressed={isAllWithIndex}
+              className={`rounded-lg border px-3 py-1.5 font-mono text-xs font-semibold transition-colors ${
+                isAllWithIndex
+                  ? "border-accent bg-accent-soft text-accent shadow-[0_0_12px_-2px_var(--glow)]"
+                  : "border-line bg-card-2 text-muted hover:border-accent/50 hover:text-ink"
+              }`}
+            >
+              {text.compare.withIndexAll}
+            </button>
+          </div>
+        )}
 
         {/* One row of pickers per series */}
         <div className="mt-4 space-y-3">
@@ -196,11 +341,22 @@ export default function CompareView({
         )}
       </Card>
 
-      <Card title={text.compare.metrics[metric]} icon={BarChart3}>
+      <Card
+        title={text.compare.metrics[metric]}
+        hint={xDomain.minApplied !== null ? text.compare.axisStartsAt(format(xDomain.minApplied)) : undefined}
+        icon={BarChart3}
+        actions={<Toggle label={text.compare.zoomAxis} checked={zoomAxis} onChange={setZoomAxis} />}
+      >
         <ResponsiveContainer width="100%" height={chartHeight} initialDimension={{ width: 800, height: chartHeight }}>
           <BarChart data={chartData} layout="vertical" margin={{ top: 4, right: 24, left: 8, bottom: 0 }} barCategoryGap="25%">
             <CartesianGrid stroke="var(--line)" horizontal={false} />
-            <XAxis type="number" {...axisProps} tickFormatter={(v) => (metric === "mean_s" ? fmtSecAxis(v) : fmtNum(v, 0))} />
+            <XAxis
+              type="number"
+              domain={xDomain.domain}
+              allowDataOverflow={xDomain.minApplied !== null}
+              {...axisProps}
+              tickFormatter={(v) => (metric === "mean_s" ? fmtSecAxis(v) : fmtNum(v, xTickDecimals))}
+            />
             <YAxis type="category" dataKey="name" {...axisProps} width={36} />
             <Tooltip
               cursor={{ fill: "var(--accent-soft)" }}

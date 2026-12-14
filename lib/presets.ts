@@ -13,11 +13,18 @@ export const PRESETS: Preset[] = [
     series: ["web-main-get-no-index|Go|bme|general|1table", "web-main-get-no-index|Go|docker|general|1table"],
   },
   {
-    en: "Index speedup (PHP, 4-table join)",
-    th: "ผลของ index (PHP, join 4 ตาราง)",
+    en: "All languages · No Index (PostgreSQL, 4-table join)",
+    th: "ทุกภาษา · ไม่มี Index (PostgreSQL, join 4 ตาราง)",
     type: "web",
     metric: "rps_mean",
-    series: ["web-main-get-no-index|PHP|bme|general|4join", "web-main-get-with-index|PHP|bme|general|4join"],
+    series: ["Go", "Java", "Node.js", "PHP", "Python"].map((l) => `web-pos-get-no-index|${l}|bme|general|4join`),
+  },
+  {
+    en: "All languages · With Index (PostgreSQL, 4-table join)",
+    th: "ทุกภาษา · มี Index (PostgreSQL, join 4 ตาราง)",
+    type: "web",
+    metric: "rps_mean",
+    series: ["Go", "Java", "Node.js", "PHP", "Python"].map((l) => `web-pos-get-with-index|${l}|bme|general|4join`),
   },
   {
     en: "Saturation: PHP from POC to Stress",
